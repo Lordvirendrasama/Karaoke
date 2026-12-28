@@ -9,6 +9,7 @@ import {
   ListChecks,
   ListMusic,
   Loader2,
+  Lock,
   Mic2,
   Monitor,
   Pause,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { GuestRequestCard } from '../components/GuestRequestCard';
+import { lockOperatorSession } from '../components/OperatorGate';
 import { QrCodeModal } from '../components/QrCodeModal';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { useEventBranding } from '../lib/brandingStore';
@@ -322,6 +324,15 @@ export function OperatorDashboard() {
               >
                 <QrCode className="w-3.5 h-3.5 text-zinc-400" />
                 QR Code
+              </button>
+
+              <button
+                type="button"
+                onClick={lockOperatorSession}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                title="Lock Operator Dashboard"
+              >
+                <Lock className="w-3.5 h-3.5" />
               </button>
             </div>
 

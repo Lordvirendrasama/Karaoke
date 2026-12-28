@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { OperatorGate } from './components/OperatorGate';
 import { AudienceDisplay } from './pages/AudienceDisplay';
 import { GuestRequestPage } from './pages/GuestRequestPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
@@ -8,11 +9,25 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<OperatorDashboard />} />
+        <Route
+          path="/"
+          element={
+            <OperatorGate>
+              <OperatorDashboard />
+            </OperatorGate>
+          }
+        />
         <Route path="/display" element={<AudienceDisplay />} />
         <Route path="/request" element={<GuestRequestPage />} />
-        <Route path="/versions" element={<VersionsCheckPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="/versions"
+          element={
+            <OperatorGate>
+              <VersionsCheckPage />
+            </OperatorGate>
+          }
+        />
+        <Route path="*" element={<Navigate to="/request" replace />} />
       </Routes>
     </BrowserRouter>
   );
