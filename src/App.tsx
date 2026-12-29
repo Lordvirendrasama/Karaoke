@@ -3,6 +3,7 @@ import { OperatorGate } from './components/OperatorGate';
 import { AudienceDisplay } from './pages/AudienceDisplay';
 import { GuestRequestPage } from './pages/GuestRequestPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
+import { PerfectVersionSelector } from './pages/PerfectVersionSelector';
 import { VersionsCheckPage } from './pages/VersionsCheckPage';
 
 export function App() {
@@ -24,6 +25,14 @@ export function App() {
           element={
             <OperatorGate>
               <VersionsCheckPage />
+            </OperatorGate>
+          }
+        />
+        <Route
+          path="/perfect-versions"
+          element={
+            <OperatorGate>
+              <PerfectVersionSelector />
             </OperatorGate>
           }
         />

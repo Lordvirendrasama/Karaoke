@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { GuestRequestRow } from '../lib/database.types';
+import { useDefaultVersions } from '../lib/defaultVersionsStore';
 import { saveLocalVideoFile } from '../lib/localVideoStore';
 import type { AddQueueItemInput } from '../lib/sync';
 import {
@@ -36,6 +37,8 @@ export function GuestRequestCard({
   onReject,
   onPreviewVideo,
 }: GuestRequestCardProps) {
+  const { findMatchingDefault } = useDefaultVersions();
+  const matchedDefault = findMatchingDefault(request.song_title);
   const [results, setResults] = useState<YouTubeSearchResult[]>([]);
   const [searchStatus, setSearchStatus] = useState<'loading' | 'ok' | 'no_key' | 'error'>('loading');
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -220,6 +223,44 @@ export function GuestRequestCard({
             >
               <Search className="w-3 h-3 text-red-400" />
               Re-search YouTube
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Hot-Call Default Version Match */}
+      {matchedDefault && (
+        <div className="rounded-lg bg-emerald-950/35 border border-emerald-700/50 p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">
+            <span>Saved Default Version</span>
+            {matchedDefault.tag && <span>{matchedDefault.tag}</span>}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <img
+              src={matchedDefault.thumbnailUrl}
+              alt=""
+              className="w-16 h-10 object-cover rounded bg-zinc-900 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-white line-clamp-1">
+                {matchedDefault.videoTitle}
+              </p>
+              <p className="text-[11px] text-zinc-400 truncate">{matchedDefault.channelTitle}</p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                handleSelectYouTubeResult({
+                  videoId: matchedDefault.videoId,
+                  title: matchedDefault.videoTitle,
+                  channelTitle: matchedDefault.channelTitle,
+                  thumbnailUrl: matchedDefault.thumbnailUrl,
+                })
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+            >
+              Hot Call
             </button>
           </div>
         </div>

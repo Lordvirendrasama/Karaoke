@@ -32,6 +32,7 @@ import { lockOperatorSession } from '../components/OperatorGate';
 import { QrCodeModal } from '../components/QrCodeModal';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { useEventBranding } from '../lib/brandingStore';
+import { useDefaultVersions } from '../lib/defaultVersionsStore';
 import { saveLocalVideoFile } from '../lib/localVideoStore';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useKaraokeSync } from '../lib/sync';
@@ -63,6 +64,8 @@ export function OperatorDashboard() {
   } = useKaraokeSync({ includeRequests: true });
 
   const { branding, backgroundUrl, featureUrl, updateText, setImage } = useEventBranding();
+  const { defaultsList } = useDefaultVersions();
+  const [hotCallSinger, setHotCallSinger] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<{ videoId: string; title: string } | null>(null);
   const [addMode, setAddMode] = useState<'youtube' | 'local'>('youtube');
@@ -98,6 +101,10 @@ export function OperatorDashboard() {
 
   function openVersionsCheckWindow() {
     window.open('/versions', 'karaoke_versions_check', 'noopener,width=430,height=820');
+  }
+
+  function openPerfectSelectorWindow() {
+    window.open('/perfect-versions', 'karaoke_perfect_selector', 'noopener,width=460,height=860');
   }
 
   async function downloadYouTubeMp4(urlOrId: string): Promise<{ localUrl: string; videoId: string }> {
@@ -315,6 +322,16 @@ export function OperatorDashboard() {
               >
                 <ListChecks className="w-3.5 h-3.5 text-zinc-400" />
                 Versions
+              </button>
+
+              <button
+                type="button"
+                onClick={openPerfectSelectorWindow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+                title="Open /perfect-versions to swipe & save default karaoke versions"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-red-400" />
+                Perfect Selector
               </button>
 
               <button
@@ -785,6 +802,66 @@ export function OperatorDashboard() {
                 {localError && <p className="text-xs text-red-400">{localError}</p>}
               </form>
             )}
+            <div className="mt-4 pt-4 border-t border-zinc-800/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">
+                  Hot-Call Saved Versions ({defaultsList.length})
+                </span>
+                {defaultsList.length > 0 && (
+                  <input
+                    type="text"
+                    value={hotCallSinger}
+                    onChange={(e) => setHotCallSinger(e.target.value)}
+                    placeholder="Singer name (optional)"
+                    className="w-40 rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/60"
+                  />
+                )}
+              </div>
+
+              {defaultsList.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No defaults saved yet. Open{' '}
+                  <button
+                    type="button"
+                    onClick={openPerfectSelectorWindow}
+                    className="text-red-400 hover:underline cursor-pointer"
+                  >
+                    Perfect Selector
+                  </button>{' '}
+                  to swipe &amp; save your pre-requested songs.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                  {defaultsList.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!isSupabaseConfigured}
+                      onClick={() =>
+                        addQueueItem({
+                          singer_name: hotCallSinger.trim() || item.tag || 'Guest',
+                          song_title: item.songTitle,
+                          artist: item.artist,
+                          source_type: 'youtube',
+                          youtube_video_id: item.videoId,
+                          youtube_url: `https://www.youtube.com/watch?v=${item.videoId}`,
+                          artwork_url: item.thumbnailUrl,
+                        })
+                      }
+                      className="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 hover:border-emerald-600/50 px-3 py-2 text-left transition-colors cursor-pointer disabled:opacity-40"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-white truncate">{item.songTitle}</p>
+                        <p className="text-[11px] text-zinc-400 truncate">{item.artist}</p>
+                      </div>
+                      <span className="text-[10px] font-semibold text-emerald-400 uppercase shrink-0">
+                        + Queue
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
 
           {/* Event Branding & Party Message */}
