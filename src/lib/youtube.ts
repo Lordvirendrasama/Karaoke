@@ -100,7 +100,8 @@ export interface YouTubeSearchResponse {
  */
 export async function searchYouTubeKaraoke(
   songTitle: string,
-  artist: string
+  artist: string,
+  maxResults = 4
 ): Promise<YouTubeSearchResponse> {
   const apiKey = import.meta.env.VITE_YOUTUBE_API_KEY?.trim();
   if (!apiKey) {
@@ -117,7 +118,7 @@ export async function searchYouTubeKaraoke(
       part: 'snippet',
       type: 'video',
       videoEmbeddable: 'true',
-      maxResults: '4',
+      maxResults: String(maxResults),
       q: query,
       key: apiKey,
     });

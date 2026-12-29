@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Link2,
+  Loader2,
   Mic2,
   RotateCcw,
   Sparkles,
@@ -17,13 +19,20 @@ import {
 import { YouTubePlayer } from '../components/YouTubePlayer';
 import presetSongsData from '../data/presetSongs.json';
 import { useDefaultVersions } from '../lib/defaultVersionsStore';
-import { buildYouTubeSearchUrl, extractYouTubeId, fetchYouTubeOEmbed, getYouTubeThumbnailUrl } from '../lib/youtube';
+import {
+  buildYouTubeSearchUrl,
+  extractYouTubeId,
+  fetchYouTubeOEmbed,
+  getYouTubeThumbnailUrl,
+  searchYouTubeKaraoke,
+} from '../lib/youtube';
 
 interface PresetOption {
   videoId: string;
   title: string;
   channelTitle: string;
   thumbnailUrl: string;
+  isMaybeRecall?: boolean;
 }
 
 interface PresetSong {
@@ -35,17 +44,24 @@ interface PresetSong {
 }
 
 const PRESET_SONGS = presetSongsData as PresetSong[];
+const RECALL_AFTER_REJECTIONS = 6;
 
 export function PerfectVersionSelector() {
   const { defaults, defaultsList, saveDefaultVersion } = useDefaultVersions();
 
   const [filterMode, setFilterMode] = useState<'pending' | 'all'>('pending');
   const [songIdx, setSongIdx] = useState(0);
-  const [optionIdx, setOptionIdx] = useState(0);
   const [muted, setMuted] = useState(true);
   const [manualUrl, setManualUrl] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+
+  // Per-song review queue state (supports Maybe + 6-rejection recall + loading more)
+  const [reviewQueue, setReviewQueue] = useState<PresetOption[]>([]);
+  const [maybeQueue, setMaybeQueue] = useState<PresetOption[]>([]);
+  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  const [rejectedCount, setRejectedCount] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Swipe gesture state
   const [dragX, setDragX] = useState(0);
@@ -58,12 +74,71 @@ export function PerfectVersionSelector() {
 
   const safeSongIdx = visibleSongs.length > 0 ? Math.min(songIdx, visibleSongs.length - 1) : 0;
   const currentSong = visibleSongs[safeSongIdx] || null;
-  const currentOption = currentSong?.options[optionIdx] || null;
+  const currentOption = reviewQueue[0] || null;
   const savedForCurrent = currentSong ? defaults[currentSong.id] : undefined;
+
+  // Reset per-song queues whenever the active song changes
+  useEffect(() => {
+    if (!currentSong) {
+      setReviewQueue([]);
+      setMaybeQueue([]);
+      setSeenIds(new Set());
+      setRejectedCount(0);
+      return;
+    }
+    setReviewQueue(currentSong.options);
+    setMaybeQueue([]);
+    setSeenIds(new Set(currentSong.options.map((o) => o.videoId)));
+    setRejectedCount(0);
+    setManualUrl('');
+    setManualError(null);
+  }, [currentSong?.id]);
 
   function showToast(msg: string) {
     setFeedbackBanner(msg);
-    setTimeout(() => setFeedbackBanner(null), 2000);
+    setTimeout(() => setFeedbackBanner(null), 2200);
+  }
+
+  function advanceWithRecallCheck(
+    remaining: PresetOption[],
+    nextMaybe: PresetOption[],
+    nextRejected: number
+  ) {
+    // Once 6 versions have been rejected, bring back Maybe versions at the front
+    if (nextRejected >= RECALL_AFTER_REJECTIONS && nextMaybe.length > 0) {
+      const recalled = nextMaybe.map((m) => ({ ...m, isMaybeRecall: true }));
+      setReviewQueue([...recalled, ...remaining]);
+      setMaybeQueue([]);
+      showToast(`Brought back ${recalled.length} Maybe version(s) after ${nextRejected} rejections`);
+      return;
+    }
+
+    // If we ran out of options before 6 rejections, try fetching more or recall Maybe
+    if (remaining.length === 0 && currentSong) {
+      setLoadingMore(true);
+      searchYouTubeKaraoke(currentSong.songTitle, currentSong.artist, 10).then((res) => {
+        setLoadingMore(false);
+        const fresh = res.results.filter((r) => !seenIds.has(r.videoId));
+        if (fresh.length > 0) {
+          setSeenIds((prev) => {
+            const next = new Set(prev);
+            fresh.forEach((f) => next.add(f.videoId));
+            return next;
+          });
+          setReviewQueue(fresh);
+        } else if (nextMaybe.length > 0) {
+          const recalled = nextMaybe.map((m) => ({ ...m, isMaybeRecall: true }));
+          setReviewQueue(recalled);
+          setMaybeQueue([]);
+          showToast('No more new results — brought back your Maybe version(s)');
+        } else {
+          setReviewQueue([]);
+        }
+      });
+      return;
+    }
+
+    setReviewQueue(remaining);
   }
 
   function handleYes() {
@@ -79,17 +154,34 @@ export function PerfectVersionSelector() {
       thumbnailUrl: currentOption.thumbnailUrl,
     });
     showToast(`Saved default for "${currentSong.songTitle}"`);
-    setOptionIdx(0);
-    setManualUrl('');
-    setManualError(null);
     if (filterMode === 'all' && safeSongIdx < visibleSongs.length - 1) {
       setSongIdx((i) => i + 1);
     }
   }
 
   function handleNo() {
+    if (!currentSong || !currentOption) return;
+    const remaining = reviewQueue.slice(1);
+    const nextRejected = rejectedCount + 1;
+    setRejectedCount(nextRejected);
+    advanceWithRecallCheck(remaining, maybeQueue, nextRejected);
+  }
+
+  function handleMaybe() {
+    if (!currentSong || !currentOption) return;
+    const remaining = reviewQueue.slice(1);
+    const nextMaybe = [...maybeQueue, { ...currentOption, isMaybeRecall: false }];
+    setMaybeQueue(nextMaybe);
+    showToast(`Saved to Maybe (returns after ${RECALL_AFTER_REJECTIONS} rejections)`);
+    advanceWithRecallCheck(remaining, nextMaybe, rejectedCount);
+  }
+
+  function handleRestartOptions() {
     if (!currentSong) return;
-    setOptionIdx((i) => i + 1);
+    setReviewQueue(currentSong.options);
+    setMaybeQueue([]);
+    setSeenIds(new Set(currentSong.options.map((o) => o.videoId)));
+    setRejectedCount(0);
   }
 
   async function handleManualSave() {
@@ -113,7 +205,6 @@ export function PerfectVersionSelector() {
     });
     showToast(`Saved custom default for "${currentSong.songTitle}"`);
     setManualUrl('');
-    setOptionIdx(0);
     if (filterMode === 'all' && safeSongIdx < visibleSongs.length - 1) {
       setSongIdx((i) => i + 1);
     }
@@ -181,7 +272,6 @@ export function PerfectVersionSelector() {
               onClick={() => {
                 setFilterMode((m) => (m === 'pending' ? 'all' : 'pending'));
                 setSongIdx(0);
-                setOptionIdx(0);
               }}
               className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer"
             >
@@ -223,7 +313,6 @@ export function PerfectVersionSelector() {
               onClick={() => {
                 setFilterMode('all');
                 setSongIdx(0);
-                setOptionIdx(0);
               }}
               className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-white cursor-pointer"
             >
@@ -264,7 +353,7 @@ export function PerfectVersionSelector() {
             {/* Song Info & Nav */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className="text-[11px] font-mono text-zinc-500">
                     Song {safeSongIdx + 1} / {visibleSongs.length}
                   </span>
@@ -288,10 +377,7 @@ export function PerfectVersionSelector() {
                 <button
                   type="button"
                   disabled={safeSongIdx === 0}
-                  onClick={() => {
-                    setSongIdx((i) => Math.max(0, i - 1));
-                    setOptionIdx(0);
-                  }}
+                  onClick={() => setSongIdx((i) => Math.max(0, i - 1))}
                   className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 cursor-pointer"
                   title="Previous song"
                 >
@@ -300,10 +386,7 @@ export function PerfectVersionSelector() {
                 <button
                   type="button"
                   disabled={safeSongIdx >= visibleSongs.length - 1}
-                  onClick={() => {
-                    setSongIdx((i) => Math.min(visibleSongs.length - 1, i + 1));
-                    setOptionIdx(0);
-                  }}
+                  onClick={() => setSongIdx((i) => Math.min(visibleSongs.length - 1, i + 1))}
                   className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 cursor-pointer"
                   title="Next song"
                 >
@@ -312,14 +395,31 @@ export function PerfectVersionSelector() {
               </div>
             </div>
 
-            {currentOption ? (
+            {loadingMore ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-zinc-400">
+                <Loader2 className="w-6 h-6 animate-spin text-red-500" />
+                Loading more karaoke versions...
+              </div>
+            ) : currentOption ? (
               <>
                 {/* Option Header + Audio Toggle */}
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-zinc-400">
-                    Option <strong className="text-white">{optionIdx + 1}</strong> of{' '}
-                    {currentSong.options.length}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-zinc-400">
+                      Rejected: <strong className="text-white">{rejectedCount}</strong>
+                    </span>
+                    {maybeQueue.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700/50 text-[10px] font-medium text-amber-300">
+                        {maybeQueue.length} Maybe (recalls at {RECALL_AFTER_REJECTIONS})
+                      </span>
+                    )}
+                    {currentOption.isMaybeRecall && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-[10px] font-semibold text-amber-300 uppercase">
+                        Maybe Recall
+                      </span>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setMuted((m) => !m)}
@@ -330,7 +430,7 @@ export function PerfectVersionSelector() {
                     }`}
                   >
                     {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                    {muted ? 'Muted (Tap to Unmute)' : 'Sound On'}
+                    {muted ? 'Muted' : 'Sound On'}
                   </button>
                 </div>
 
@@ -353,48 +453,57 @@ export function PerfectVersionSelector() {
                   </p>
                 </div>
 
-                {/* Swipe / Tap Controls: Left = Yes, Right = No */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                {/* Swipe / Tap Controls: Left = Yes, Middle = Maybe, Right = No */}
+                <div className="grid grid-cols-3 gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={handleYes}
-                    className="flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-3.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
                   >
-                    <ArrowLeft className="w-4 h-4" />
-                    Yes (Save)
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMaybe}
+                    className="flex items-center justify-center gap-1.5 py-3.5 px-3 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-xs sm:text-sm font-semibold text-amber-300 transition-colors cursor-pointer"
+                  >
+                    <Bookmark className="w-4 h-4 shrink-0" />
+                    Maybe
                   </button>
                   <button
                     type="button"
                     onClick={handleNo}
-                    className="flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-semibold text-red-400 transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-3.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs sm:text-sm font-semibold text-red-400 transition-colors cursor-pointer"
                   >
-                    No (Next)
-                    <ArrowRight className="w-4 h-4" />
+                    No
+                    <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
                 </div>
 
                 <p className="text-center text-[11px] text-zinc-500">
-                  Swipe card left for <strong className="text-emerald-400">Yes</strong>, right for{' '}
-                  <strong className="text-red-400">No</strong> (or use ← / → arrow keys)
+                  Swipe left for <strong className="text-emerald-400">Yes</strong>, right for{' '}
+                  <strong className="text-red-400">No</strong>, or tap{' '}
+                  <strong className="text-amber-300">Maybe</strong> (returns after 6 rejections)
                 </p>
               </>
             ) : (
-              /* Exhausted all 4 options */
+              /* Exhausted all options */
               <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3 text-center">
                 <X className="w-7 h-7 text-zinc-500 mx-auto" />
-                <p className="text-sm font-medium text-white">No more preset options</p>
+                <p className="text-sm font-medium text-white">No more options</p>
                 <p className="text-xs text-zinc-400">
-                  Restart the 4 options or paste your preferred YouTube karaoke link below.
+                  Restart the preset options or paste your preferred YouTube karaoke link below.
                 </p>
 
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setOptionIdx(0)}
+                    onClick={handleRestartOptions}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-white cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Restart 4 Options
+                    Restart Options
                   </button>
                   <a
                     href={buildYouTubeSearchUrl(currentSong.songTitle, currentSong.artist)}
