@@ -443,10 +443,48 @@ export function OperatorDashboard() {
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Playback + Add + Queue */}
-        <div className="lg:col-span-7 space-y-6">
+      {/* Main 3-Column Winamp Layout: Left = Guest Requests, Center = Stage & Controls, Right = Playlist Queue */}
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Persistent Sidebar: Guest Requests */}
+        <aside className="lg:col-span-3 lg:sticky lg:top-[68px]">
+          <section className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4 flex flex-col lg:max-h-[calc(100dvh-5.5rem)]">
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <div className="flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-red-500" />
+                <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400 font-semibold">
+                  Guest Requests
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-red-600/20 border border-red-500/30 text-xs font-semibold text-red-300">
+                {guestRequests.length}
+              </span>
+            </div>
+
+            {guestRequests.length === 0 ? (
+              <div className="py-10 text-center space-y-1.5">
+                <p className="text-xs text-zinc-400">No pending guest requests</p>
+                <p className="text-[11px] text-zinc-600">
+                  Share the QR code so guests can submit songs.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+                {guestRequests.map((req) => (
+                  <GuestRequestCard
+                    key={req.id}
+                    request={req}
+                    onAssign={acceptGuestRequest}
+                    onReject={rejectGuestRequest}
+                    onPreviewVideo={(videoId, title) => setPreviewTarget({ videoId, title })}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        </aside>
+
+        {/* Center Column: Now Playing + Add to Queue + Event Branding */}
+        <div className="lg:col-span-5 space-y-5">
           {/* Now Playing Card */}
           <section className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-5 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
@@ -1005,10 +1043,12 @@ export function OperatorDashboard() {
               </div>
             </div>
           </section>
+        </div>
 
-          {/* Playlist Queue */}
-          <section className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-5">
-            <div className="flex items-center justify-between mb-4">
+        {/* Right Persistent Sidebar: Winamp-style Playlist Queue */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-[68px]">
+          <section className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4 flex flex-col lg:max-h-[calc(100dvh-5.5rem)]">
+            <div className="flex items-center justify-between mb-3 shrink-0">
               <div className="flex items-center gap-2">
                 <ListMusic className="w-4 h-4 text-red-500" />
                 <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400 font-semibold">
@@ -1024,7 +1064,7 @@ export function OperatorDashboard() {
                 No songs in the playlist.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 overflow-y-auto pr-1 flex-1">
                 {queuedItems.map((item, idx) => {
                   const isCurrent = currentItem?.id === item.id;
                   const isNext = nextItem?.id === item.id;
@@ -1169,45 +1209,7 @@ export function OperatorDashboard() {
               </div>
             )}
           </section>
-        </div>
-
-        {/* Right Column: Realtime Guest Requests + Smart Karaoke Lookup */}
-        <div className="lg:col-span-5">
-          <section className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-5 sticky top-20">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Inbox className="w-4 h-4 text-red-500" />
-                <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400 font-semibold">
-                  Guest Requests
-                </span>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-red-600/20 border border-red-500/30 text-xs font-semibold text-red-300">
-                {guestRequests.length}
-              </span>
-            </div>
-
-            {guestRequests.length === 0 ? (
-              <div className="py-12 text-center space-y-2">
-                <p className="text-sm text-zinc-400">No pending guest requests</p>
-                <p className="text-xs text-zinc-600">
-                  Share the QR code so guests can submit songs from their phones.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-[calc(100dvh-11rem)] overflow-y-auto pr-1">
-                {guestRequests.map((req) => (
-                  <GuestRequestCard
-                    key={req.id}
-                    request={req}
-                    onAssign={acceptGuestRequest}
-                    onReject={rejectGuestRequest}
-                    onPreviewVideo={(videoId, title) => setPreviewTarget({ videoId, title })}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+        </aside>
       </main>
 
       <QrCodeModal open={qrOpen} onClose={() => setQrOpen(false)} />
