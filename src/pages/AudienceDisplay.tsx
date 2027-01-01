@@ -122,12 +122,12 @@ export function AudienceDisplay() {
 
   const requestUrl = `${window.location.origin}/request`;
   const qrCornerOverlay = (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-20 flex flex-col items-center gap-1 rounded-xl bg-black/75 backdrop-blur-md border border-white/15 p-2 shadow-xl">
-      <div className="bg-white p-1 rounded-lg">
-        <QRCodeSVG value={requestUrl} size={64} level="M" />
+    <div className="pointer-events-none fixed bottom-5 right-5 z-20 flex flex-col items-center gap-1.5 rounded-2xl bg-black/80 backdrop-blur-md border border-white/15 p-3 shadow-2xl">
+      <div className="bg-white p-2 rounded-xl">
+        <QRCodeSVG value={requestUrl} size={120} level="M" />
       </div>
-      <span className="text-[9px] uppercase tracking-[0.18em] text-zinc-300 font-medium">
-        Request Song
+      <span className="text-[11px] uppercase tracking-[0.18em] text-zinc-200 font-semibold">
+        Scan to Request
       </span>
     </div>
   );
