@@ -5,6 +5,9 @@ export interface YTPlayerInstance {
   pauseVideo: () => void;
   mute: () => void;
   unMute: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
   loadVideoById: (videoId: string) => void;
   destroy: () => void;
   getPlayerState: () => number;
@@ -83,6 +86,8 @@ interface YouTubePlayerProps {
   playing: boolean;
   muted?: boolean;
   hideErrorOverlay?: boolean;
+  seekRequest?: { seq: number; timeSec: number } | null;
+  onProgress?: (currentTime: number, duration: number) => void;
   onEnded: () => void;
   onBlocked?: (reason: string) => void;
 }
@@ -92,6 +97,8 @@ export function YouTubePlayer({
   playing,
   muted = false,
   hideErrorOverlay = false,
+  seekRequest,
+  onProgress,
   onEnded,
   onBlocked,
 }: YouTubePlayerProps) {
@@ -102,11 +109,13 @@ export function YouTubePlayer({
 
   const onEndedRef = useRef(onEnded);
   const onBlockedRef = useRef(onBlocked);
+  const onProgressRef = useRef(onProgress);
   const playingRef = useRef(playing);
   const mutedRef = useRef(muted);
 
   onEndedRef.current = onEnded;
   onBlockedRef.current = onBlocked;
+  onProgressRef.current = onProgress;
   playingRef.current = playing;
   mutedRef.current = muted;
 
@@ -196,6 +205,32 @@ export function YouTubePlayer({
       // Ignore player state errors
     }
   }, [playing, muted]);
+
+  useEffect(() => {
+    if (!seekRequest || !readyRef.current || !playerRef.current) return;
+    try {
+      playerRef.current.seekTo(seekRequest.timeSec, true);
+    } catch {
+      // Ignore seek errors
+    }
+  }, [seekRequest?.seq]);
+
+  useEffect(() => {
+    if (!onProgressRef.current) return;
+    const timer = window.setInterval(() => {
+      if (!readyRef.current || !playerRef.current) return;
+      try {
+        const cur = playerRef.current.getCurrentTime?.() ?? 0;
+        const dur = playerRef.current.getDuration?.() ?? 0;
+        if (dur > 0) {
+          onProgressRef.current?.(cur, dur);
+        }
+      } catch {
+        // Ignore polling errors
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [videoId]);
 
   return (
     <div className="relative w-full h-full bg-black">

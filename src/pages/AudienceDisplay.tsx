@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic2 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { YouTubePlayer } from '../components/YouTubePlayer';
 import { useEventBranding } from '../lib/brandingStore';
 import { getLocalVideoFile, subscribeLocalVideoChannel } from '../lib/localVideoStore';
 import { useKaraokeSync } from '../lib/sync';
 
 export function AudienceDisplay() {
-  const { eventState, currentItem, nextItem, advanceQueue, reportYouTubeBlocked } = useKaraokeSync();
+  const {
+    eventState,
+    currentItem,
+    nextItem,
+    seekRequest,
+    advanceQueue,
+    reportYouTubeBlocked,
+    reportPlaybackTime,
+  } = useKaraokeSync();
   const { branding, backgroundUrl, featureUrl } = useEventBranding();
 
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
@@ -103,6 +112,26 @@ export function AudienceDisplay() {
     setBlockedItemId(null);
   }, [currentItem?.id]);
 
+  // Apply seek command to HTML5 <video>
+  useEffect(() => {
+    if (!seekRequest || !currentItem || seekRequest.itemId !== currentItem.id) return;
+    if (videoRef.current) {
+      videoRef.current.currentTime = seekRequest.timeSec;
+    }
+  }, [seekRequest?.seq, seekRequest?.timeSec, currentItem?.id]);
+
+  const requestUrl = `${window.location.origin}/request`;
+  const qrCornerOverlay = (
+    <div className="pointer-events-none fixed bottom-4 right-4 z-20 flex flex-col items-center gap-1 rounded-xl bg-black/75 backdrop-blur-md border border-white/15 p-2 shadow-xl">
+      <div className="bg-white p-1 rounded-lg">
+        <QRCodeSVG value={requestUrl} size={64} level="M" />
+      </div>
+      <span className="text-[9px] uppercase tracking-[0.18em] text-zinc-300 font-medium">
+        Request Song
+      </span>
+    </div>
+  );
+
   function handleEnableAudioClick() {
     setAutoplayBlocked(false);
     if (videoRef.current && isPlaying) {
@@ -190,6 +219,7 @@ export function AudienceDisplay() {
             </div>
           )}
         </div>
+        {qrCornerOverlay}
       </div>
     );
   }
@@ -237,6 +267,7 @@ export function AudienceDisplay() {
             </div>
           )}
         </div>
+        {qrCornerOverlay}
       </div>
     );
   }
@@ -277,6 +308,12 @@ export function AudienceDisplay() {
             videoId={currentItem.youtube_video_id}
             playing={isPlaying}
             hideErrorOverlay={true}
+            seekRequest={
+              seekRequest && seekRequest.itemId === currentItem.id
+                ? { seq: seekRequest.seq, timeSec: seekRequest.timeSec }
+                : null
+            }
+            onProgress={(cur, dur) => reportPlaybackTime(currentItem.id, cur, dur)}
             onEnded={() => handleTrackCompleted('completed')}
             onBlocked={(reason) => {
               setBlockedItemId(currentItem.id);
@@ -289,6 +326,18 @@ export function AudienceDisplay() {
             src={localVideoUrl}
             className="w-full h-full object-contain bg-black"
             playsInline
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.duration > 0) {
+                reportPlaybackTime(currentItem.id, v.currentTime, v.duration);
+              }
+            }}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.duration > 0) {
+                reportPlaybackTime(currentItem.id, v.currentTime, v.duration);
+              }
+            }}
             onEnded={() => handleTrackCompleted('completed')}
             onError={() => handleTrackCompleted('skipped')}
           />
@@ -353,6 +402,8 @@ export function AudienceDisplay() {
           </span>
         </button>
       )}
+
+      {qrCornerOverlay}
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { isSupabaseConfigured, supabase } from './supabase';
 
 export type SyncBroadcastMessage =
   | { type: 'PLAYBACK_COMMAND'; status: 'playing' | 'paused'; itemId: string | null }
+  | { type: 'PLAYBACK_TIME'; itemId: string; currentTime: number; duration: number }
+  | { type: 'SEEK_COMMAND'; itemId: string; timeSec: number }
   | { type: 'YOUTUBE_BLOCKED'; itemId: string; videoId: string; reason: string }
   | { type: 'REFRESH_STATE' }
   | { type: 'DISPLAY_PING' }
@@ -48,6 +50,16 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     itemId: string;
     videoId: string;
     reason: string;
+  } | null>(null);
+  const [playbackProgress, setPlaybackProgress] = useState<{
+    itemId: string | null;
+    currentTime: number;
+    duration: number;
+  }>({ itemId: null, currentTime: 0, duration: 0 });
+  const [seekRequest, setSeekRequest] = useState<{
+    seq: number;
+    itemId: string;
+    timeSec: number;
   } | null>(null);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -122,6 +134,21 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
             playback_status: msg.status,
             current_item_id: msg.itemId,
           }));
+        } else if (msg.type === 'PLAYBACK_TIME') {
+          setPlaybackProgress({
+            itemId: msg.itemId,
+            currentTime: msg.currentTime,
+            duration: msg.duration,
+          });
+        } else if (msg.type === 'SEEK_COMMAND') {
+          setSeekRequest((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            itemId: msg.itemId,
+            timeSec: msg.timeSec,
+          }));
+          setPlaybackProgress((prev) =>
+            prev.itemId === msg.itemId ? { ...prev, currentTime: msg.timeSec } : prev
+          );
         } else if (msg.type === 'YOUTUBE_BLOCKED') {
           setBlockedWarning({
             itemId: msg.itemId,
@@ -535,6 +562,22 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     [broadcast]
   );
 
+  const reportPlaybackTime = useCallback(
+    (itemId: string, currentTime: number, duration: number) => {
+      setPlaybackProgress({ itemId, currentTime, duration });
+      broadcast({ type: 'PLAYBACK_TIME', itemId, currentTime, duration });
+    },
+    [broadcast]
+  );
+
+  const seekTo = useCallback(
+    (itemId: string, timeSec: number) => {
+      setPlaybackProgress((prev) => ({ ...prev, itemId, currentTime: timeSec }));
+      broadcast({ type: 'SEEK_COMMAND', itemId, timeSec });
+    },
+    [broadcast]
+  );
+
   return {
     eventState,
     currentItem,
@@ -545,6 +588,8 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     error,
     displayConnected,
     blockedWarning,
+    playbackProgress,
+    seekRequest,
     addQueueItem,
     startQueueItem,
     convertQueueItemToLocal,
@@ -562,6 +607,8 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     rejectGuestRequest,
     pingDisplay,
     reportYouTubeBlocked,
+    reportPlaybackTime,
+    seekTo,
     broadcast,
     refresh: fetchAll,
   };
