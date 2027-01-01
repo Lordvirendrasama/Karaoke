@@ -1,8 +1,9 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Download,
+  ExternalLink,
   FileVideo,
   Image as ImageIcon,
   Inbox,
@@ -18,6 +19,7 @@ import {
   Power,
   QrCode,
   RotateCcw,
+  Search,
   SkipForward,
   Smartphone,
   Sparkles,
@@ -36,7 +38,14 @@ import { useDefaultVersions } from '../lib/defaultVersionsStore';
 import { saveLocalVideoFile } from '../lib/localVideoStore';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useKaraokeSync } from '../lib/sync';
-import { extractYouTubeId, fetchYouTubeOEmbed, getYouTubeThumbnailUrl } from '../lib/youtube';
+import {
+  buildYouTubeSearchUrl,
+  extractYouTubeId,
+  fetchYouTubeOEmbed,
+  getYouTubeThumbnailUrl,
+  searchYouTubeKaraoke,
+  type YouTubeSearchResult,
+} from '../lib/youtube';
 
 export function OperatorDashboard() {
   const {
@@ -64,7 +73,7 @@ export function OperatorDashboard() {
   } = useKaraokeSync({ includeRequests: true });
 
   const { branding, backgroundUrl, featureUrl, updateText, setImage } = useEventBranding();
-  const { defaultsList } = useDefaultVersions();
+  const { defaultsList, findMatchingDefault } = useDefaultVersions();
   const [hotCallSinger, setHotCallSinger] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<{ videoId: string; title: string } | null>(null);
@@ -72,13 +81,68 @@ export function OperatorDashboard() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  // YouTube Add Form
+  // YouTube Add + Smart Suggestor Form
   const [ytSinger, setYtSinger] = useState('');
+  const [ytSongQuery, setYtSongQuery] = useState('');
+  const [ytSuggestions, setYtSuggestions] = useState<YouTubeSearchResult[]>([]);
+  const [ytSearchStatus, setYtSearchStatus] = useState<'idle' | 'loading' | 'ok' | 'no_key' | 'error'>('idle');
   const [ytUrl, setYtUrl] = useState('');
   const [ytTitleOverride, setYtTitleOverride] = useState('');
   const [ytArtistOverride, setYtArtistOverride] = useState('');
   const [ytAdding, setYtAdding] = useState(false);
   const [ytError, setYtError] = useState<string | null>(null);
+
+  const matchedQuickDefault = ytSongQuery.trim().length >= 3 ? findMatchingDefault(ytSongQuery) : null;
+
+  useEffect(() => {
+    const query = ytSongQuery.trim();
+    if (query.length < 3) {
+      setYtSuggestions([]);
+      setYtSearchStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    setYtSearchStatus('loading');
+    const timer = window.setTimeout(() => {
+      searchYouTubeKaraoke(query, '').then((res) => {
+        if (cancelled) return;
+        setYtSuggestions(res.results);
+        setYtSearchStatus(res.status);
+      });
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ytSongQuery]);
+
+  async function handleSelectSuggestedTrack(result: YouTubeSearchResult) {
+    setYtError(null);
+    if (!ytSinger.trim()) {
+      setYtError('Please enter the singer name first.');
+      return;
+    }
+    setYtAdding(true);
+    try {
+      await addQueueItem({
+        singer_name: ytSinger,
+        song_title: ytSongQuery.trim() || result.title,
+        artist: ytArtistOverride.trim() || result.channelTitle,
+        source_type: 'youtube',
+        youtube_video_id: result.videoId,
+        youtube_url: `https://www.youtube.com/watch?v=${result.videoId}`,
+        artwork_url: result.thumbnailUrl,
+      });
+      setYtSinger('');
+      setYtSongQuery('');
+      setYtSuggestions([]);
+      setYtSearchStatus('idle');
+    } finally {
+      setYtAdding(false);
+    }
+  }
 
   // Local Video Add Form
   const [localSinger, setLocalSinger] = useState('');
@@ -715,7 +779,7 @@ export function OperatorDashboard() {
                   }`}
                 >
                   <Tv className="w-3.5 h-3.5 text-red-500" />
-                  YouTube URL
+                  YouTube
                 </button>
                 <button
                   type="button"
@@ -733,67 +797,170 @@ export function OperatorDashboard() {
             </div>
 
             {addMode === 'youtube' ? (
-              <form onSubmit={handleAddYouTube} className="space-y-3">
+              <div className="space-y-3">
+                {/* Primary Smart Suggestor Inputs: Singer Name + Song Name */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
-                    required
                     placeholder="Singer name *"
                     value={ytSinger}
                     onChange={(e) => setYtSinger(e.target.value)}
                     className="rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
                   />
-                  <input
-                    type="text"
-                    required
-                    placeholder="YouTube URL or Video ID *"
-                    value={ytUrl}
-                    onChange={(e) => setYtUrl(e.target.value)}
-                    className="rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
-                  />
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Song name / artist for suggestions..."
+                      value={ytSongQuery}
+                      onChange={(e) => setYtSongQuery(e.target.value)}
+                      className="w-full rounded-xl bg-zinc-900 border border-zinc-800 pl-9 pr-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
+                    />
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    placeholder="Song title (auto-fetched if blank)"
-                    value={ytTitleOverride}
-                    onChange={(e) => setYtTitleOverride(e.target.value)}
-                    className="rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Artist (optional)"
-                    value={ytArtistOverride}
-                    onChange={(e) => setYtArtistOverride(e.target.value)}
-                    className="rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
-                  />
-                </div>
-                {ytError && <p className="text-xs text-red-400">{ytError}</p>}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={ytAdding || !isSupabaseConfigured}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-xs font-semibold text-white transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-red-500" />
-                    {ytAdding ? 'Adding...' : 'Add YouTube Track'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={ytAdding || !isSupabaseConfigured}
-                    onClick={handleDownloadAndAddYouTube}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors cursor-pointer"
-                    title="Download video via yt-dlp and queue as a local MP4"
-                  >
-                    {ytAdding ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Download className="w-4 h-4" />
-                    )}
-                    {ytAdding ? 'Downloading...' : 'Download & Queue (MP4)'}
-                  </button>
-                </div>
-              </form>
+
+                {/* Hot-Call Default Match */}
+                {matchedQuickDefault && (
+                  <div className="rounded-xl bg-emerald-950/35 border border-emerald-700/50 p-2.5 flex items-center gap-2.5">
+                    <img
+                      src={matchedQuickDefault.thumbnailUrl}
+                      alt=""
+                      className="w-14 h-9 object-cover rounded bg-zinc-900 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">
+                        Saved Default Match
+                      </p>
+                      <p className="text-xs font-medium text-white truncate">
+                        {matchedQuickDefault.videoTitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={ytAdding || !isSupabaseConfigured}
+                      onClick={() =>
+                        handleSelectSuggestedTrack({
+                          videoId: matchedQuickDefault.videoId,
+                          title: matchedQuickDefault.videoTitle,
+                          channelTitle: matchedQuickDefault.channelTitle,
+                          thumbnailUrl: matchedQuickDefault.thumbnailUrl,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer shrink-0"
+                    >
+                      + Add Default
+                    </button>
+                  </div>
+                )}
+
+                {/* Live Karaoke Suggestions */}
+                {ytSearchStatus === 'loading' && (
+                  <div className="flex items-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs text-zinc-400">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-red-500" />
+                    Finding karaoke versions for &ldquo;{ytSongQuery}&rdquo;...
+                  </div>
+                )}
+
+                {ytSearchStatus === 'ok' && ytSuggestions.length > 0 && (
+                  <div className="space-y-1.5">
+                    {ytSuggestions.map((res) => (
+                      <div
+                        key={res.videoId}
+                        className="flex items-center gap-2 p-2 rounded-xl bg-zinc-900/70 border border-zinc-800 hover:border-red-500/40 transition-colors"
+                      >
+                        <img
+                          src={res.thumbnailUrl}
+                          alt=""
+                          className="w-16 h-10 object-cover rounded bg-zinc-950 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-white line-clamp-1">{res.title}</p>
+                          <p className="text-[11px] text-zinc-500 truncate">{res.channelTitle}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTarget({ videoId: res.videoId, title: res.title })}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-emerald-300 hover:bg-zinc-800 cursor-pointer shrink-0"
+                          title="Muted Preview"
+                        >
+                          <VolumeX className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={ytAdding || !isSupabaseConfigured}
+                          onClick={() => handleSelectSuggestedTrack(res)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-40 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {ytSearchStatus === 'no_key' && ytSongQuery.trim().length >= 3 && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/60 border border-zinc-800 px-3 py-2 text-xs text-zinc-400">
+                    <span>No YouTube API key set — search manually and paste URL below.</span>
+                    <a
+                      href={buildYouTubeSearchUrl(ytSongQuery, '')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-red-400 hover:text-red-300 shrink-0"
+                    >
+                      Search YouTube
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+
+                {/* Manual YouTube URL / Download Fallback */}
+                <form onSubmit={handleAddYouTube} className="pt-2 border-t border-zinc-800/70 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Or paste YouTube URL / Video ID"
+                      value={ytUrl}
+                      onChange={(e) => setYtUrl(e.target.value)}
+                      className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Artist / Title override (optional)"
+                      value={ytTitleOverride}
+                      onChange={(e) => setYtTitleOverride(e.target.value)}
+                      className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/70"
+                    />
+                  </div>
+                  {ytError && <p className="text-xs text-red-400">{ytError}</p>}
+                  {ytUrl.trim() && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={ytAdding || !isSupabaseConfigured}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-red-500" />
+                        {ytAdding ? 'Adding...' : 'Add URL'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={ytAdding || !isSupabaseConfigured}
+                        onClick={handleDownloadAndAddYouTube}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors cursor-pointer"
+                        title="Download video via yt-dlp and queue as a local MP4"
+                      >
+                        {ytAdding ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        {ytAdding ? 'Downloading...' : 'Download & Queue (MP4)'}
+                      </button>
+                    </div>
+                  )}
+                </form>
+              </div>
             ) : (
               <form onSubmit={handleAddLocal} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
