@@ -101,3 +101,27 @@ create policy "Allow anon all on guest_requests"
 alter publication supabase_realtime add table public.event_state;
 alter publication supabase_realtime add table public.queue_items;
 alter publication supabase_realtime add table public.guest_requests;
+
+-- 7. Saved Default Karaoke Versions (Hot-Call presets synced across devices)
+create table if not exists public.default_versions (
+  id text primary key,
+  song_title text not null,
+  artist text not null default '',
+  tag text null,
+  video_id text not null,
+  video_title text not null,
+  channel_title text not null default '',
+  thumbnail_url text not null default '',
+  saved_at timestamptz not null default now()
+);
+
+alter table public.default_versions enable row level security;
+
+drop policy if exists "Allow anon all on default_versions" on public.default_versions;
+create policy "Allow anon all on default_versions"
+  on public.default_versions for all
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+alter publication supabase_realtime add table public.default_versions;

@@ -406,6 +406,22 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     [broadcast, eventState.current_item_id, fetchAll, queueItems, updateEventState]
   );
 
+  const clearPlayedItems = useCallback(async () => {
+    if (!supabase) return;
+    let query = supabase
+      .from('queue_items')
+      .delete()
+      .in('status', ['completed', 'skipped']);
+
+    if (eventState.current_item_id) {
+      query = query.neq('id', eventState.current_item_id);
+    }
+
+    await query;
+    broadcast({ type: 'REFRESH_STATE' });
+    await fetchAll();
+  }, [broadcast, eventState.current_item_id, fetchAll]);
+
   const advanceQueue = useCallback(
     async (reason: 'completed' | 'skipped' = 'completed') => {
       if (!supabase) return;
@@ -596,6 +612,7 @@ export function useKaraokeSync(options?: { includeRequests?: boolean }) {
     replaceQueueItemVersion,
     moveQueueItem,
     removeQueueItem,
+    clearPlayedItems,
     advanceQueue,
     togglePlayPause,
     toggleAcceptingRequests,

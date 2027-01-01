@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { supabase } from './supabase';
 
 export interface DefaultSongVersion {
   id: string;
@@ -36,7 +37,48 @@ function loadDefaults(): Record<string, DefaultSongVersion> {
 export function useDefaultVersions() {
   const [defaults, setDefaults] = useState<Record<string, DefaultSongVersion>>(() => loadDefaults());
 
+  const persistLocal = useCallback((next: Record<string, DefaultSongVersion>) => {
+    setDefaults(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(CHANNEL_NAME);
+      ch.postMessage({ type: 'DEFAULTS_UPDATED', data: next });
+      ch.close();
+    }
+  }, []);
+
+  const fetchFromSupabase = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase.from('default_versions').select('*');
+      if (error || !data) return;
+      const merged: Record<string, DefaultSongVersion> = { ...loadDefaults() };
+      for (const row of data) {
+        merged[row.id] = {
+          id: row.id,
+          songTitle: row.song_title,
+          artist: row.artist,
+          tag: row.tag ?? undefined,
+          videoId: row.video_id,
+          videoTitle: row.video_title,
+          channelTitle: row.channel_title,
+          thumbnailUrl: row.thumbnail_url,
+          savedAt: row.saved_at,
+        };
+      }
+      persistLocal(merged);
+    } catch {
+      // Table may not exist yet; keep localStorage fallback
+    }
+  }, [persistLocal]);
+
   useEffect(() => {
+    fetchFromSupabase();
+
     const channel =
       typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
 
@@ -57,39 +99,59 @@ export function useDefaultVersions() {
     };
     window.addEventListener('storage', onStorage);
 
+    const realtime = supabase
+      ? supabase
+          .channel('karaoke_default_versions_rt')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'default_versions' },
+            () => {
+              fetchFromSupabase();
+            }
+          )
+          .subscribe()
+      : null;
+
     return () => {
       channel?.close();
       window.removeEventListener('storage', onStorage);
+      if (realtime && supabase) {
+        supabase.removeChannel(realtime);
+      }
     };
-  }, []);
-
-  const persist = useCallback((next: Record<string, DefaultSongVersion>) => {
-    setDefaults(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel(CHANNEL_NAME);
-      ch.postMessage({ type: 'DEFAULTS_UPDATED', data: next });
-      ch.close();
-    }
-  }, []);
+  }, [fetchFromSupabase]);
 
   const saveDefaultVersion = useCallback(
     (entry: Omit<DefaultSongVersion, 'savedAt'>) => {
+      const savedAt = new Date().toISOString();
       const current = loadDefaults();
       const next: Record<string, DefaultSongVersion> = {
         ...current,
         [entry.id]: {
           ...entry,
-          savedAt: new Date().toISOString(),
+          savedAt,
         },
       };
-      persist(next);
+      persistLocal(next);
+
+      if (supabase) {
+        supabase
+          .from('default_versions')
+          .upsert({
+            id: entry.id,
+            song_title: entry.songTitle,
+            artist: entry.artist,
+            tag: entry.tag ?? null,
+            video_id: entry.videoId,
+            video_title: entry.videoTitle,
+            channel_title: entry.channelTitle,
+            thumbnail_url: entry.thumbnailUrl,
+            saved_at: savedAt,
+          })
+          .then(() => {});
+      }
     },
-    [persist]
+    [persistLocal]
   );
 
   const removeDefaultVersion = useCallback(
@@ -97,9 +159,13 @@ export function useDefaultVersions() {
       const current = loadDefaults();
       const next = { ...current };
       delete next[id];
-      persist(next);
+      persistLocal(next);
+
+      if (supabase) {
+        supabase.from('default_versions').delete().eq('id', id).then(() => {});
+      }
     },
-    [persist]
+    [persistLocal]
   );
 
   const findMatchingDefault = useCallback(

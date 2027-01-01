@@ -63,6 +63,7 @@ export function OperatorDashboard() {
     convertQueueItemToLocal,
     moveQueueItem,
     removeQueueItem,
+    clearPlayedItems,
     advanceQueue,
     togglePlayPause,
     toggleAcceptingRequests,
@@ -336,6 +337,12 @@ export function OperatorDashboard() {
     currentItem && playbackProgress.itemId === currentItem.id
       ? playbackProgress
       : { currentTime: 0, duration: 0 };
+
+  const playedCount = queuedItems.filter(
+    (item) =>
+      (item.status === 'completed' || item.status === 'skipped') &&
+      item.id !== currentItem?.id
+  ).length;
 
   function formatTime(sec: number): string {
     if (!Number.isFinite(sec) || sec <= 0) return '0:00';
@@ -1249,6 +1256,16 @@ export function OperatorDashboard() {
                   Playlist Queue ({queuedItems.length})
                 </span>
               </div>
+              {playedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearPlayedItems}
+                  className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  title="Remove completed & skipped songs from playlist"
+                >
+                  Clear Played ({playedCount})
+                </button>
+              )}
             </div>
 
             {loading ? (

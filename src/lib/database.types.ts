@@ -40,6 +40,18 @@ export type GuestRequestRow = {
   created_at: string;
 };
 
+export type DefaultVersionRow = {
+  id: string;
+  song_title: string;
+  artist: string;
+  tag: string | null;
+  video_id: string;
+  video_title: string;
+  channel_title: string;
+  thumbnail_url: string;
+  saved_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -68,6 +80,12 @@ export type Database = {
           assigned_queue_item_id?: string | null;
         };
         Update: Partial<GuestRequestRow>;
+        Relationships: [];
+      };
+      default_versions: {
+        Row: DefaultVersionRow;
+        Insert: Omit<DefaultVersionRow, 'saved_at'> & { saved_at?: string };
+        Update: Partial<DefaultVersionRow>;
         Relationships: [];
       };
     };

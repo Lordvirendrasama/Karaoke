@@ -28,6 +28,32 @@ export function AudienceDisplay() {
   const isPlaying = eventState.playback_status === 'playing';
   const isTransition = eventState.playback_status === 'transition';
 
+  // Keep projector/display screen awake during event
+  useEffect(() => {
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+
+    async function acquireWakeLock() {
+      try {
+        if (nav.wakeLock && document.visibilityState === 'visible') {
+          wakeLock = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake lock unsupported or denied
+      }
+    }
+
+    acquireWakeLock();
+    document.addEventListener('visibilitychange', acquireWakeLock);
+
+    return () => {
+      document.removeEventListener('visibilitychange', acquireWakeLock);
+      wakeLock?.release().catch(() => {});
+    };
+  }, []);
+
   // Load local video file from IndexedDB / BroadcastChannel when currentItem is local
   useEffect(() => {
     let active = true;

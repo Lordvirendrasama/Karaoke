@@ -18,20 +18,33 @@ export function GuestRequestPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
-    if (!guestName.trim() || !songTitle.trim()) {
+    const cleanName = guestName.trim();
+    const cleanSong = songTitle.trim();
+
+    if (!cleanName || !cleanSong) {
       setFormError('Please enter your name and the song title.');
+      return;
+    }
+
+    // Prevent accidental double-submits within 60 seconds
+    const dedupKey = `karaoke_last_req_${cleanName.toLowerCase()}_${cleanSong.toLowerCase()}`;
+    const lastTs = Number(sessionStorage.getItem(dedupKey) || 0);
+    if (lastTs && Date.now() - lastTs < 60_000) {
+      setFormError('You already submitted this song a moment ago.');
       return;
     }
 
     setSubmitting(true);
     try {
       await submitGuestRequest({
-        guest_name: guestName,
-        song_title: songTitle,
+        guest_name: cleanName,
+        song_title: cleanSong,
         artist,
       });
+      sessionStorage.setItem(dedupKey, String(Date.now()));
       setSubmitted(true);
       setSongTitle('');
       setArtist('');
